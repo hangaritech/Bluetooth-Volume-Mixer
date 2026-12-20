@@ -473,27 +473,21 @@ func isBluetoothPoweredOn() -> Bool {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
-    var statusItem: NSStatusItem!
+    let statusAutosaveName = "BTVolumeMixerStatusItem"
+    let prefPosKey = "NSStatusItem Preferred Position BTVolumeMixerStatusItem"
+    let defaultPos: Float = 360.0
+
+    var statusItem: NSStatusItem?
     var popover: NSPopover!
     var btPollTimer: Timer?
+    var savedPosition: Float = 360.0
     let btCheckQueue = DispatchQueue(label: "com.local.BluetoothVolumeMixer.btCheck", qos: .utility)
     let viewModel = AudioMixerViewModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.autosaveName = "BTVolumeMixerStatusItem"
-        statusItem.isVisible = false
-
-        if let btn = statusItem.button {
-            if let img = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Bluetooth Volume Mixer") {
-                img.isTemplate = true
-                btn.image = img
-            } else {
-                btn.title = "🎧"
-            }
-            btn.toolTip = "Bluetooth Volume Mixer"
-            btn.action = #selector(togglePopover(_:))
-            btn.target = self
+        if let existing = UserDefaults.standard.object(forKey: prefPosKey) as? NSNumber,
+           existing.floatValue > 0 && existing.floatValue < 450 {
+            savedPosition = existing.floatValue
         }
 
         let hostingController = NSHostingController(rootView: MixerPopoverView(vm: viewModel))
@@ -518,6 +512,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    func showStatusItem() {
+        guard statusItem == nil else { return }
+        UserDefaults.standard.set(savedPosition, forKey: prefPosKey)
+        UserDefaults.standard.set(true, forKey: "NSStatusItem Visible \(statusAutosaveName)")
+        UserDefaults.standard.synchronize()
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = statusAutosaveName
+        item.isVisible = true
+
+        if let btn = item.button {
+            if let img = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Bluetooth Volume Mixer") {
+                img.isTemplate = true
+                btn.image = img
+            } else {
+                btn.title = "🎧"
+            }
+            btn.toolTip = "Bluetooth Volume Mixer"
+            btn.action = #selector(togglePopover(_:))
+            btn.target = self
+        }
+        statusItem = item
+    }
+
+    func hideStatusItem() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        guard let item = statusItem else { return }
+        if let current = UserDefaults.standard.object(forKey: prefPosKey) as? NSNumber,
+           current.floatValue > 0 && current.floatValue < 450 {
+            savedPosition = current.floatValue
+        }
+        NSStatusBar.system.removeStatusItem(item)
+        statusItem = nil
+    }
+
     @objc func handleWake() {
         checkBluetoothState()
     }
@@ -527,18 +558,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let isOn = isBluetoothPoweredOn()
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if self.statusItem.isVisible != isOn {
-                    self.statusItem.isVisible = isOn
-                }
-                if !isOn && self.popover.isShown {
-                    self.popover.performClose(nil)
+                if isOn {
+                    self.showStatusItem()
+                } else {
+                    self.hideStatusItem()
                 }
             }
         }
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {
-        guard let btn = statusItem.button else { return }
+        guard let btn = statusItem?.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
