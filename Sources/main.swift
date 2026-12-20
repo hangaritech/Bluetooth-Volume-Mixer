@@ -2,6 +2,7 @@ import Cocoa
 import SwiftUI
 import CoreAudio
 import AudioToolbox
+import CoreBluetooth
 
 struct BTOutputDevice: Identifiable, Equatable {
     let id: AudioDeviceID
@@ -454,15 +455,16 @@ struct MixerPopoverView: View {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, CBCentralManagerDelegate {
     var statusItem: NSStatusItem!
     var popover: NSPopover!
+    var centralManager: CBCentralManager!
     let viewModel = AudioMixerViewModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = "BTVolumeMixerStatusItem"
-        statusItem.isVisible = true
+        statusItem.isVisible = false
 
         if let btn = statusItem.button {
             if let img = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Bluetooth Volume Mixer") {
@@ -485,6 +487,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = hostingController
         popover.behavior = .transient
         popover.animates = true
+
+        centralManager = CBCentralManager(
+            delegate: self,
+            queue: .main,
+            options: [CBCentralManagerOptionShowPowerAlertKey: false]
+        )
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let isOn = (central.state == .poweredOn)
+        statusItem.isVisible = isOn
+        if !isOn && popover.isShown {
+            popover.performClose(nil)
+        }
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {

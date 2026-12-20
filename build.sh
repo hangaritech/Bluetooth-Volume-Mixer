@@ -38,13 +38,15 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.0</string>
+    <string>1.3.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Bluetooth Volume Mixer checks Bluetooth power state to automatically show or hide its menu bar icon.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -108,7 +110,8 @@ swiftc -O "${SCRIPT_DIR}/Sources/main.swift" \
     -framework Cocoa \
     -framework SwiftUI \
     -framework CoreAudio \
-    -framework AudioToolbox
+    -framework AudioToolbox \
+    -framework CoreBluetooth
 
 codesign --force --deep --sign - "$APP_DIR"
 
