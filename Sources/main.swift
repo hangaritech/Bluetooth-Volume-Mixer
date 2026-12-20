@@ -475,19 +475,37 @@ func isBluetoothPoweredOn() -> Bool {
 class AppDelegate: NSObject, NSApplicationDelegate {
     let statusAutosaveName = "BTVolumeMixerStatusItem"
     let prefPosKey = "NSStatusItem Preferred Position BTVolumeMixerStatusItem"
-    let defaultPos: Float = 360.0
 
-    var statusItem: NSStatusItem?
+    var statusItem: NSStatusItem!
+    var headphonesImage: NSImage?
     var popover: NSPopover!
     var btPollTimer: Timer?
-    var savedPosition: Float = 360.0
+    var isShownInMenuBar: Bool = false
     let btCheckQueue = DispatchQueue(label: "com.local.BluetoothVolumeMixer.btCheck", qos: .utility)
     let viewModel = AudioMixerViewModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let existing = UserDefaults.standard.object(forKey: prefPosKey) as? NSNumber,
-           existing.floatValue > 0 && existing.floatValue < 450 {
-            savedPosition = existing.floatValue
+        if UserDefaults.standard.object(forKey: prefPosKey) == nil {
+            UserDefaults.standard.set(Float(360.0), forKey: prefPosKey)
+        }
+        UserDefaults.standard.set(true, forKey: "NSStatusItem Visible \(statusAutosaveName)")
+
+        if let img = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Bluetooth Volume Mixer") {
+            img.isTemplate = true
+            headphonesImage = img
+        }
+
+        statusItem = NSStatusBar.system.statusItem(withLength: 0)
+        statusItem.autosaveName = statusAutosaveName
+        statusItem.isVisible = true
+
+        if let btn = statusItem.button {
+            btn.image = nil
+            btn.title = ""
+            btn.isEnabled = false
+            btn.toolTip = "Bluetooth Volume Mixer"
+            btn.action = #selector(togglePopover(_:))
+            btn.target = self
         }
 
         let hostingController = NSHostingController(rootView: MixerPopoverView(vm: viewModel))
@@ -512,41 +530,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    func showStatusItem() {
-        guard statusItem == nil else { return }
-        UserDefaults.standard.set(savedPosition, forKey: prefPosKey)
-        UserDefaults.standard.set(true, forKey: "NSStatusItem Visible \(statusAutosaveName)")
-        UserDefaults.standard.synchronize()
+    func setMenuBarVisible(_ visible: Bool) {
+        guard isShownInMenuBar != visible else { return }
+        isShownInMenuBar = visible
 
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = statusAutosaveName
-        item.isVisible = true
-
-        if let btn = item.button {
-            if let img = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Bluetooth Volume Mixer") {
-                img.isTemplate = true
-                btn.image = img
-            } else {
-                btn.title = "🎧"
+        if visible {
+            statusItem.length = NSStatusItem.squareLength
+            if let btn = statusItem.button {
+                if let img = headphonesImage {
+                    btn.image = img
+                    btn.title = ""
+                } else {
+                    btn.title = "🎧"
+                }
+                btn.isEnabled = true
             }
-            btn.toolTip = "Bluetooth Volume Mixer"
-            btn.action = #selector(togglePopover(_:))
-            btn.target = self
+        } else {
+            if popover.isShown {
+                popover.performClose(nil)
+            }
+            if let btn = statusItem.button {
+                btn.image = nil
+                btn.title = ""
+                btn.isEnabled = false
+            }
+            statusItem.length = 0
         }
-        statusItem = item
-    }
-
-    func hideStatusItem() {
-        if popover.isShown {
-            popover.performClose(nil)
-        }
-        guard let item = statusItem else { return }
-        if let current = UserDefaults.standard.object(forKey: prefPosKey) as? NSNumber,
-           current.floatValue > 0 && current.floatValue < 450 {
-            savedPosition = current.floatValue
-        }
-        NSStatusBar.system.removeStatusItem(item)
-        statusItem = nil
     }
 
     @objc func handleWake() {
@@ -557,18 +566,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         btCheckQueue.async { [weak self] in
             let isOn = isBluetoothPoweredOn()
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                if isOn {
-                    self.showStatusItem()
-                } else {
-                    self.hideStatusItem()
-                }
+                self?.setMenuBarVisible(isOn)
             }
         }
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {
-        guard let btn = statusItem?.button else { return }
+        guard isShownInMenuBar, let btn = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
