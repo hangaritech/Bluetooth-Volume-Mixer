@@ -2,7 +2,6 @@ import Cocoa
 import SwiftUI
 import CoreAudio
 import AudioToolbox
-import CoreBluetooth
 
 struct BTOutputDevice: Identifiable, Equatable {
     let id: AudioDeviceID
@@ -455,10 +454,29 @@ struct MixerPopoverView: View {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, CBCentralManagerDelegate {
+func isBluetoothPoweredOn() -> Bool {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+    task.arguments = ["SPBluetoothDataType"]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    task.standardError = FileHandle.nullDevice
+    do {
+        try task.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        if let output = String(data: data, encoding: .utf8) {
+            return output.contains("State: On")
+        }
+    } catch {}
+    return true
+}
+
+class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var popover: NSPopover!
-    var centralManager: CBCentralManager!
+    var btPollTimer: Timer?
+    let btCheckQueue = DispatchQueue(label: "com.local.BluetoothVolumeMixer.btCheck", qos: .utility)
     let viewModel = AudioMixerViewModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -488,18 +506,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, CBCentralManagerDelegate {
         popover.behavior = .transient
         popover.animates = true
 
-        centralManager = CBCentralManager(
-            delegate: self,
-            queue: .main,
-            options: [CBCentralManagerOptionShowPowerAlertKey: false]
+        checkBluetoothState()
+        btPollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            self?.checkBluetoothState()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
         )
     }
 
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        let isOn = (central.state == .poweredOn)
-        statusItem.isVisible = isOn
-        if !isOn && popover.isShown {
-            popover.performClose(nil)
+    @objc func handleWake() {
+        checkBluetoothState()
+    }
+
+    func checkBluetoothState() {
+        btCheckQueue.async { [weak self] in
+            let isOn = isBluetoothPoweredOn()
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.statusItem.isVisible != isOn {
+                    self.statusItem.isVisible = isOn
+                }
+                if !isOn && self.popover.isShown {
+                    self.popover.performClose(nil)
+                }
+            }
         }
     }
 

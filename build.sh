@@ -38,15 +38,13 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.3.0</string>
+    <string>1.3.1</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Bluetooth Volume Mixer checks Bluetooth power state to automatically show or hide its menu bar icon.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -110,10 +108,14 @@ swiftc -O "${SCRIPT_DIR}/Sources/main.swift" \
     -framework Cocoa \
     -framework SwiftUI \
     -framework CoreAudio \
-    -framework AudioToolbox \
-    -framework CoreBluetooth
+    -framework AudioToolbox
 
 codesign --force --deep --sign - "$APP_DIR"
+
+# Keep icon visible next to Wi-Fi (avoid hiding behind MacBook notch)
+if ! defaults read "$BUNDLE_ID" "NSStatusItem Preferred Position BTVolumeMixerStatusItem" >/dev/null 2>&1; then
+    defaults write "$BUNDLE_ID" "NSStatusItem Preferred Position BTVolumeMixerStatusItem" -float 360
+fi
 
 # Install LaunchAgent so it stays in the menu bar on login
 mkdir -p "$HOME/Library/LaunchAgents"
